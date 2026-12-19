@@ -32,6 +32,33 @@ export function RosterLegend() {
   );
 }
 
+export function RosterSkeleton() {
+  return (
+    <div className="space-y-4 animate-page-in">
+      <div className="h-12 w-full rounded-lg border border-slate-200 bg-white/80 p-3 dark:border-slate-800 dark:bg-slate-900">
+        <div className="h-5 w-64 rounded bg-slate-200/80 dark:bg-slate-800" />
+      </div>
+      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+        <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/60">
+          <div className="h-4 w-48 rounded bg-slate-200/80 dark:bg-slate-800" />
+        </div>
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          {Array.from({ length: 10 }).map((_, i) => (
+            <div key={i} className="flex items-center gap-2 px-4 py-2.5">
+              <div className="h-4 w-36 rounded bg-slate-200/70 dark:bg-slate-800" />
+              <div className="flex flex-1 gap-1 overflow-hidden">
+                {Array.from({ length: 18 }).map((__, j) => (
+                  <div key={j} className="h-6 w-7 shrink-0 rounded bg-slate-100 dark:bg-slate-800/60" />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function RosterGrid({
   snapshot,
   employees,
@@ -39,6 +66,7 @@ export function RosterGrid({
   brandContextId,
   selectedCell,
   highlightedCell,
+  density = 'comfortable',
   onSelectCell,
 }: {
   snapshot: RosterSnapshotData;
@@ -47,11 +75,14 @@ export function RosterGrid({
   brandContextId?: string;
   selectedCell: string | null;
   highlightedCell: string | null;
+  density?: 'compact' | 'comfortable';
   onSelectCell: (empId: string, date: string) => void;
 }) {
   const dates = useMemo(() => monthDates(snapshot.month), [snapshot.month]);
   const [collapsedPods, setCollapsedPods] = useState<Set<string>>(new Set());
+  const [hoverPos, setHoverPos] = useState<{ empId: string; date: string } | null>(null);
   const cellRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const rowHeightClass = density === 'compact' ? 'h-6' : 'h-8';
 
   const podById = useMemo(() => new Map(snapshot.dataset.pods.map(p => [p.id, p])), [snapshot.dataset.pods]);
   const empById = useMemo(() => new Map(snapshot.dataset.employees.map(e => [e.id, e])), [snapshot.dataset.employees]);
@@ -198,7 +229,12 @@ export function RosterGrid({
                       const otherBrands = otherBrandsByEmp.get(emp.id) ?? [];
 
                       return (
-                        <tr key={emp.id} className="border-b border-slate-100 hover:bg-slate-50/60">
+                        <tr
+                          key={emp.id}
+                          className={`border-b border-slate-100 transition-colors ${
+                            hoverPos?.empId === emp.id ? 'bg-indigo-50/60' : 'hover:bg-slate-50/60'
+                          }`}
+                        >
                           <td className="sticky left-0 z-10 w-[210px] min-w-[210px] border-r border-slate-200 bg-white px-3 py-1.5">
                             <div className="flex items-center gap-1.5">
                               <span className="truncate font-medium text-slate-900">{emp.name}</span>
@@ -235,8 +271,15 @@ export function RosterGrid({
                               .filter(Boolean)
                               .join('\n');
 
+                            const isCrosshair = hoverPos?.empId === emp.id || hoverPos?.date === d;
+                            const isLockedCell = st === 'LEAVE' || st === 'COMP_OFF' || st === 'HOLIDAY';
                             return (
-                              <td key={d} className="border-r border-slate-100 p-0 text-center">
+                              <td
+                                key={d}
+                                className={`border-r border-slate-100 p-0 text-center ${
+                                  hoverPos?.date === d ? 'bg-indigo-50/40' : ''
+                                }`}
+                              >
                                 <button
                                   ref={el => {
                                     if (el) cellRefs.current.set(cellKey, el);
@@ -245,12 +288,18 @@ export function RosterGrid({
                                   id={`cell-emp-${emp.id}-${d}`}
                                   type="button"
                                   title={tooltip}
+                                  onMouseEnter={() => setHoverPos({ empId: emp.id, date: d })}
+                                  onMouseLeave={() => setHoverPos(null)}
                                   onClick={() => onSelectCell(emp.id, d)}
                                   onKeyDown={ev => handleKeyDown(ev, curRowIdx, dIdx)}
-                                  className={`relative flex h-8 w-[36px] items-center justify-center text-[10px] transition-shadow cursor-pointer focus:z-20 focus:outline-none focus:ring-2 focus:ring-slate-900 ${STATUS_STYLE[st]} ${
+                                  className={`relative flex ${rowHeightClass} w-[36px] items-center justify-center text-[10px] tabular-nums transition-shadow focus:z-20 focus:outline-none focus:ring-2 focus:ring-indigo-600 ${
+                                    isLockedCell ? 'cursor-not-allowed' : 'cursor-cell'
+                                  } ${STATUS_STYLE[st]} ${
+                                    isCrosshair && st === 'WORK' ? 'bg-indigo-50/70' : ''
+                                  } ${
                                     cellErr ? 'ring-2 ring-inset ring-red-500' : cellWarn ? 'ring-2 ring-inset ring-amber-400' : ''
-                                  } ${isSelected ? 'ring-2 ring-inset ring-slate-900' : ''} ${
-                                    isHighlighted ? 'z-20 animate-pulse ring-2 ring-red-600' : ''
+                                  } ${isSelected ? 'ring-2 ring-inset ring-indigo-700' : ''} ${
+                                    isHighlighted ? 'z-20 animate-jump-pulse ring-2 ring-red-600' : ''
                                   }`}
                                 >
                                   {st === 'WORK' ? <span className="text-emerald-500">·</span> : statusShortCode(st)}
