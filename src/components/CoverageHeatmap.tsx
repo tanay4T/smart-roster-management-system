@@ -179,9 +179,9 @@ export function CoverageHeatmap({
                                       type="button"
                                       title={tooltip}
                                       onClick={() => onSelectProcCell(proc.processId, cell.date)}
-                                      className={`heat-cell flex h-7 w-[36px] items-center justify-center font-mono text-[10px] tabular-nums cursor-pointer ${STATE_CLASS[cell.state]} ${
-                                        isSel ? 'ring-2 ring-inset ring-indigo-700' : ''
-                                      } ${isHi ? 'z-20 animate-jump-pulse ring-2 ring-red-600' : ''}`}
+                                      className={`flex h-7 w-[36px] items-center justify-center font-mono text-[10px] cursor-pointer ${STATE_CLASS[cell.state]} ${
+                                        isSel ? 'ring-2 ring-inset ring-slate-900' : ''
+                                      } ${isHi ? 'z-20 animate-pulse ring-2 ring-red-600' : ''}`}
                                     >
                                       {cell.state === 'OFF' ? '—' : `${cell.have}/${cell.required}`}
                                     </button>

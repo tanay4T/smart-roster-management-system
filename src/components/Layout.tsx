@@ -5,20 +5,15 @@ import {
   CalendarDays,
   History,
   Link2,
-  Moon,
   RefreshCw,
   Sliders,
-  Sparkles,
-  Sun,
   Users,
   WifiOff,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { NavLink, Outlet, useSearchParams } from 'react-router-dom';
 import { fetchMonthRosters, invokeEdgeFunction, resetDemoMasterData } from '../lib/api';
 import { pingSupabase } from '../lib/supabase';
-import { CommandPalette } from './CommandPalette';
-import { GuidedTourModal } from './GuidedTour';
 import { Button, ConfirmDialog, useToast } from './ui';
 
 const NAV = [
@@ -47,17 +42,6 @@ export function Layout() {
   const [resetOpen, setResetOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [revalidating, setRevalidating] = useState(false);
-  const [tourOpen, setTourOpen] = useState(false);
-  const [dark, setDark] = useState(() => {
-    const saved = localStorage.getItem('sr-theme');
-    if (saved) return saved === 'dark';
-    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
-  });
-
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark);
-    localStorage.setItem('sr-theme', dark ? 'dark' : 'light');
-  }, [dark]);
   const qc = useQueryClient();
   const { toast } = useToast();
 
@@ -163,18 +147,13 @@ export function Layout() {
         )}
 
         {/* Always-Visible Demo Banner */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-200 bg-indigo-50 px-6 py-2 text-xs text-indigo-950 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-200">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-200 bg-blue-50 px-6 py-2 text-xs text-blue-900">
           <div>
-            <strong>Demo Data:</strong> Try <em>Add Leave → Scenario A</em> (Aditya Rao on Jan 12) or press <kbd className="rounded bg-white/80 px-1 font-mono text-[10px] dark:bg-slate-800">⌘K</kbd> to jump around.
+            <strong>Demo Environment (No Login):</strong> Master data changes are shared publicly; saved rosters are protected by server validation.
           </div>
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setTourOpen(true)}>
-              <Sparkles className="h-3 w-3 text-indigo-600" /> 60-sec Tour
-            </Button>
-            <Button size="sm" variant="secondary" onClick={() => setResetOpen(true)}>
-              <RefreshCw className="h-3 w-3" /> Reset Demo Data
-            </Button>
-          </div>
+          <Button size="sm" variant="secondary" onClick={() => setResetOpen(true)}>
+            <RefreshCw className="h-3 w-3" /> Reset Demo Data
+          </Button>
         </div>
 
         {/* Stale Roster Banner */}
@@ -198,14 +177,14 @@ export function Layout() {
         )}
 
         {/* Header */}
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-3.5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center gap-3 text-sm text-slate-600 dark:text-slate-300">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-3.5">
+          <div className="flex items-center gap-3 text-sm text-slate-600">
             <span>Active Month:</span>
             <input
               type="month"
               value={month}
               onChange={e => e.target.value && setMonth(e.target.value)}
-              className="rounded-md border border-slate-300 px-2.5 py-1 text-sm font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="rounded-md border border-slate-300 px-2.5 py-1 text-sm font-medium text-slate-900"
             />
             {activePublished ? (
               <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800">
@@ -221,26 +200,13 @@ export function Layout() {
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            <CommandPalette month={month} />
-            <button
-              type="button"
-              onClick={() => setDark(v => !v)}
-              className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
-              title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-            >
-              {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-          </div>
         </header>
 
         {/* Page Body */}
-        <main className="flex-1 p-6 animate-page-in">
+        <main className="flex-1 p-6">
           <Outlet />
         </main>
       </div>
-
-      <GuidedTourModal open={tourOpen} onClose={() => setTourOpen(false)} />
 
       <ConfirmDialog
         open={resetOpen}

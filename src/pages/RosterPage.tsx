@@ -9,7 +9,7 @@ import { EmployeeCalendar } from '../components/EmployeeCalendar';
 import { FairnessPanel } from '../components/FairnessPanel';
 import { useMonthParam } from '../components/Layout';
 import { LeaveModal } from '../components/LeaveModal';
-import { RosterGrid, RosterLegend, RosterSkeleton } from '../components/RosterGrid';
+import { RosterGrid, RosterLegend } from '../components/RosterGrid';
 import { Badge, Button, Card, ConfirmDialog, Select, StateView, useToast } from '../components/ui';
 import { WhatIfPanel } from '../components/WhatIfPanel';
 import type { GenerateResponse } from '../contracts';
@@ -50,9 +50,6 @@ export function RosterPage() {
   const [whatIfResult, setWhatIfResult] = useState<WhatIfSimResult | null>(null);
   const [publishOpen, setPublishOpen] = useState(false);
   const [ackWarnings, setAckWarnings] = useState(false);
-  const [density, setDensity] = useState<'compact' | 'comfortable'>(() =>
-    localStorage.getItem('sr-density') === 'compact' ? 'compact' : 'comfortable',
-  );
 
   const rosterQuery = useRosterData(month);
   const preflightQuery = usePreflightData(month);
@@ -432,10 +429,7 @@ export function RosterPage() {
         </Card>
       )}
 
-      {rosterQuery.isLoading && !snapshot ? (
-        <RosterSkeleton />
-      ) : (
-      <StateView loading={false} error={rosterQuery.error} onRetry={() => rosterQuery.refetch()}>
+      <StateView loading={rosterQuery.isLoading && !snapshot} error={rosterQuery.error} onRetry={() => rosterQuery.refetch()}>
         {!snapshot ? (
           <Card className="mx-auto max-w-xl p-8 text-center">
             <h2 className="text-lg font-semibold text-slate-900">No roster generated for {month}</h2>
@@ -508,18 +502,6 @@ export function RosterPage() {
                     </Select>
                   )}
 
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      const next = density === 'compact' ? 'comfortable' : 'compact';
-                      setDensity(next);
-                      localStorage.setItem('sr-density', next);
-                    }}
-                    title="Toggle grid row density"
-                  >
-                    {density === 'compact' ? 'Comfort' : 'Compact'}
-                  </Button>
                   <Button
                     size="sm"
                     variant="secondary"
@@ -598,7 +580,6 @@ export function RosterPage() {
                       brandContextId={filtered.brandContextId}
                       selectedCell={selectedCell}
                       highlightedCell={highlightedCell}
-                      density={density}
                       onSelectCell={(eid, d) => updateParam({ cell: `emp:${eid}:${d}` })}
                     />
                   )}
@@ -629,7 +610,6 @@ export function RosterPage() {
           )
         )}
       </StateView>
-      )}
 
       {snapshot && selectedCell && (
         <DetailDrawer
