@@ -423,7 +423,11 @@ export async function handleApplyChange(
       if (!target || target.type !== 'LEAVE') {
         return fail(requestId, startMs, 'NOT_FOUND', 'Active leave change not found on this roster.');
       }
-      const rem = removeRosterChange(data, loaded.managed, target.id, vOpts);
+      const dataWithoutLeave = {
+        ...data,
+        leaves: data.leaves.filter(l => !(l.employeeId === target.leave.employeeId && l.date === target.leave.date)),
+      };
+      const rem = removeRosterChange(dataWithoutLeave, loaded.managed, target.id, vOpts);
       afterData = rem.data;
       afterRoster = rem.roster;
       afterIssues = rem.issues;
@@ -439,7 +443,14 @@ export async function handleApplyChange(
       if (!target) {
         return fail(requestId, startMs, 'NOT_FOUND', 'Active change not found on this roster.');
       }
-      const rem = removeRosterChange(data, loaded.managed, target.id, vOpts);
+      const dataForRevert =
+        target.type === 'LEAVE'
+          ? {
+              ...data,
+              leaves: data.leaves.filter(l => !(l.employeeId === target.leave.employeeId && l.date === target.leave.date)),
+            }
+          : data;
+      const rem = removeRosterChange(dataForRevert, loaded.managed, target.id, vOpts);
       afterData = rem.data;
       afterRoster = rem.roster;
       afterIssues = rem.issues;

@@ -4,9 +4,9 @@ const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 
 export const isSupabaseConfigured = Boolean(url && anonKey);
+// Use explicit VITE_FUNCTIONS_URL (Supabase Edge Functions) when set; otherwise route to /api/* (Vite dev middleware or Vercel Serverless Functions)
 export const FUNCTIONS_URL =
-  (import.meta.env.VITE_FUNCTIONS_URL as string | undefined) ||
-  (url ? `${url.replace(/\/$/, '')}/functions/v1` : '');
+  (import.meta.env.VITE_FUNCTIONS_URL as string | undefined)?.replace(/\/$/, '') || '/api';
 
 export const supabase = createClient(
   url || 'https://placeholder.supabase.co',
