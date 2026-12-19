@@ -122,6 +122,10 @@ export type ApplyChangeAction =
       date?: string;
     }
   | {
+      kind: 'REVERT_CHANGE';
+      changeId: string;
+    }
+  | {
       kind: 'MANUAL_EDIT';
       editKind?: 'SET_STATUS' | 'ADD_COVER' | 'REMOVE_COVER' | 'SWAP_OFF';
       employeeId: string;

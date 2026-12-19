@@ -349,6 +349,10 @@ export async function handleApplyChange(
       });
     }
 
+    if (loaded.record.status === 'PUBLISHED' && !req.reason?.trim()) {
+      return fail(requestId, startMs, 'BAD_INPUT', 'A reason is required when modifying a published roster.');
+    }
+
     if (req.baseVersion !== loaded.activeVersion) {
       return fail(
         requestId,
@@ -429,6 +433,24 @@ export async function handleApplyChange(
       targetChangeId = target.id;
       leaveDelete = { employee_id: target.leave.employeeId, date: target.leave.date };
       auditAction = 'REMOVE_LEAVE';
+    } else if (req.action.kind === 'REVERT_CHANGE') {
+      const act = req.action;
+      const target = loaded.managed.changes.find(c => c.id === act.changeId);
+      if (!target) {
+        return fail(requestId, startMs, 'NOT_FOUND', 'Active change not found on this roster.');
+      }
+      const rem = removeRosterChange(data, loaded.managed, target.id, vOpts);
+      afterData = rem.data;
+      afterRoster = rem.roster;
+      afterIssues = rem.issues;
+      restoredCovers = rem.restoredCovers;
+      unrestoredCovers = rem.unrestoredCovers;
+      rpcMode = 'DEACTIVATE';
+      targetChangeId = target.id;
+      if (target.type === 'LEAVE') {
+        leaveDelete = { employee_id: target.leave.employeeId, date: target.leave.date };
+      }
+      auditAction = `REVERT:${target.type}`;
     } else if (req.action.kind === 'MANUAL_EDIT') {
       const a = req.action;
       if (!empExists(a.employeeId)) {
@@ -492,6 +514,12 @@ export async function handleApplyChange(
       changePayload = { ...ch, droppedCovers };
       auditAction = 'APPLY_SUGGESTION';
     } else if (req.action.kind === 'PUBLISH') {
+      if (loaded.record.status === 'DRAFT') {
+        const { data: staleRow } = await client.from('rosters').select('stale_since').eq('id', req.rosterId).maybeSingle();
+        if (staleRow?.stale_since) {
+          return fail(requestId, startMs, 'INFEASIBLE_REQUEST', 'Roster is stale because master data changed. Regenerate or re-validate before publishing.');
+        }
+      }
       const errCount = before.issues.filter(i => i.severity === 'ERROR').length;
       if (errCount > 0) {
         return fail(requestId, startMs, 'INFEASIBLE_REQUEST', `Cannot publish roster with ${errCount} error(s).`);

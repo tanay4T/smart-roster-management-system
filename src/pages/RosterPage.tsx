@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ChevronLeft, ChevronRight, Lock, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertTriangle, CalendarPlus, ChevronLeft, ChevronRight, FlaskConical, Lock, RefreshCw, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ConflictsPanel } from '../components/ConflictsPanel';
@@ -7,11 +7,14 @@ import { CoverageHeatmap } from '../components/CoverageHeatmap';
 import { DetailDrawer } from '../components/DetailDrawer';
 import { EmployeeCalendar } from '../components/EmployeeCalendar';
 import { useMonthParam } from '../components/Layout';
+import { LeaveModal } from '../components/LeaveModal';
 import { RosterGrid, RosterLegend } from '../components/RosterGrid';
 import { Badge, Button, Card, ConfirmDialog, Select, StateView, useToast } from '../components/ui';
+import { WhatIfPanel } from '../components/WhatIfPanel';
 import type { GenerateResponse } from '../contracts';
-import { Ctx, type Issue } from '../engine';
+import { Ctx, type Issue, type Leave, type RosterChange, type Status } from '../engine';
 import { usePreflightData, useRosterData } from '../hooks/useRosterData';
+import { submitRosterChange, type WhatIfSimResult } from '../lib/operations-api';
 import { triggerGenerateMonth } from '../lib/roster-api';
 
 type ViewMode = 'company' | 'pod' | 'brand' | 'process' | 'employee';
@@ -36,8 +39,15 @@ export function RosterPage() {
 
   const [highlightedCell, setHighlightedCell] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [mutating, setMutating] = useState(false);
   const [regenConfirm, setRegenConfirm] = useState(false);
   const [lastGenResult, setLastGenResult] = useState<GenerateResponse | null>(null);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [leavePrefill, setLeavePrefill] = useState<{ employeeId: string; date: string; reason?: string } | null>(null);
+  const [whatIfMode, setWhatIfMode] = useState(false);
+  const [whatIfResult, setWhatIfResult] = useState<WhatIfSimResult | null>(null);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [ackWarnings, setAckWarnings] = useState(false);
 
   const rosterQuery = useRosterData(month);
   const preflightQuery = usePreflightData(month);
@@ -91,6 +101,140 @@ export function RosterPage() {
     } finally {
       setGenerating(false);
       setRegenConfirm(false);
+    }
+  }
+
+  async function refreshAfterMutation() {
+    await qc.invalidateQueries({ queryKey: ['roster-snapshot', month] });
+    await qc.invalidateQueries({ queryKey: ['month-rosters', month] });
+    await qc.invalidateQueries({ queryKey: ['roster-history'] });
+  }
+
+  async function handleSaveManualEdit(params: {
+    employeeId: string;
+    editKind: 'SET_STATUS' | 'ADD_COVER' | 'REMOVE_COVER' | 'SWAP_OFF';
+    date?: string;
+    status?: Status;
+    swap?: { from: string; to: string };
+    reason: string;
+  }) {
+    if (!snapshot) return;
+    setMutating(true);
+    try {
+      const res = await submitRosterChange({
+        rosterId: snapshot.rosterId,
+        baseVersion: snapshot.version,
+        requestId: `edit-${Date.now()}`,
+        reason: params.reason,
+        action: { kind: 'MANUAL_EDIT', ...params },
+      });
+      if (!res.ok) {
+        toast(res.errorMessage || 'Edit failed', 'error');
+      } else {
+        await refreshAfterMutation();
+        toast(`v${res.data?.version} saved: ${res.data?.resolvedIssues.length ?? 0} resolved, ${res.data?.newIssues.length ?? 0} new issue(s).`);
+      }
+    } finally {
+      setMutating(false);
+    }
+  }
+
+  async function handleApplySuggestion(suggestionId: string) {
+    if (!snapshot) return;
+    setMutating(true);
+    try {
+      const res = await submitRosterChange({
+        rosterId: snapshot.rosterId,
+        baseVersion: snapshot.version,
+        requestId: `sg-${Date.now()}`,
+        reason: `Applied suggestion ${suggestionId}`,
+        action: { kind: 'APPLY_SUGGESTION', suggestionId },
+      });
+      if (!res.ok) {
+        toast(res.conflict ? 'This suggestion is no longer valid — refreshing.' : res.errorMessage || 'Apply failed', 'error');
+        if (res.conflict) await refreshAfterMutation();
+      } else {
+        await refreshAfterMutation();
+        toast(`v${res.data?.version} saved: suggestion applied (${res.data?.resolvedIssues.length ?? 0} resolved).`);
+      }
+    } finally {
+      setMutating(false);
+    }
+  }
+
+  async function handleSubmitLeave(params: { employeeId: string; date: string; leaveType: Leave['type']; reason: string }) {
+    if (!snapshot) return;
+    setMutating(true);
+    try {
+      const res = await submitRosterChange({
+        rosterId: snapshot.rosterId,
+        baseVersion: snapshot.version,
+        requestId: `lv-${Date.now()}`,
+        reason: params.reason,
+        action: { kind: 'ADD_LEAVE', employeeId: params.employeeId, date: params.date, leaveType: params.leaveType },
+      });
+      if (!res.ok) {
+        toast(res.errorMessage || 'Leave submit failed', 'error');
+      } else {
+        await refreshAfterMutation();
+        setLeaveOpen(false);
+        toast(`v${res.data?.version} saved: ${res.data?.newIssues.length ?? 0} new issue(s), ${res.data?.droppedCovers.length ?? 0} cover(s) dropped.`);
+      }
+    } finally {
+      setMutating(false);
+    }
+  }
+
+  async function handleApplyWhatIf(changes: RosterChange[]) {
+    if (!snapshot) return;
+    setMutating(true);
+    try {
+      let curVersion = snapshot.version;
+      for (const ch of changes) {
+        if (ch.type !== 'LEAVE') continue;
+        const res = await submitRosterChange({
+          rosterId: snapshot.rosterId,
+          baseVersion: curVersion,
+          requestId: `wi-${Date.now()}-${Math.random()}`,
+          reason: ch.reason ?? 'Applied from What-If simulator',
+          action: { kind: 'ADD_LEAVE', employeeId: ch.leave.employeeId, date: ch.leave.date, leaveType: ch.leave.type },
+        });
+        if (!res.ok || !res.data) {
+          toast(res.errorMessage || 'Failed applying What-If scenario', 'error');
+          return;
+        }
+        curVersion = res.data.version;
+      }
+      setWhatIfMode(false);
+      setWhatIfResult(null);
+      await refreshAfterMutation();
+      toast(`Applied What-If scenario -> v${curVersion}`);
+    } finally {
+      setMutating(false);
+    }
+  }
+
+  async function handlePublish() {
+    if (!snapshot) return;
+    setMutating(true);
+    try {
+      const res = await submitRosterChange({
+        rosterId: snapshot.rosterId,
+        baseVersion: snapshot.version,
+        requestId: `pub-${Date.now()}`,
+        reason: 'Published roster after reviewing warnings',
+        action: { kind: 'PUBLISH' },
+      });
+      if (!res.ok) {
+        toast(res.errorMessage || 'Publish failed', 'error');
+      } else {
+        setPublishOpen(false);
+        setAckWarnings(false);
+        await refreshAfterMutation();
+        toast(`Published ${month} (v${res.data?.version}).`);
+      }
+    } finally {
+      setMutating(false);
     }
   }
 
@@ -184,13 +328,35 @@ export function RosterPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           {snapshot && (
-            <Button size="sm" variant="secondary" onClick={() => rosterQuery.refetch()} disabled={rosterQuery.isFetching}>
-              <RefreshCw className={`h-3.5 w-3.5 ${rosterQuery.isFetching ? 'animate-spin' : ''}`} /> Re-validate
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant={whatIfMode ? 'primary' : 'secondary'}
+                onClick={() => {
+                  setWhatIfMode(v => !v);
+                  if (whatIfMode) setWhatIfResult(null);
+                }}
+              >
+                <FlaskConical className="h-3.5 w-3.5" /> What-If
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setLeavePrefill(null);
+                  setLeaveOpen(true);
+                }}
+              >
+                <CalendarPlus className="h-3.5 w-3.5" /> Add Leave
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => rosterQuery.refetch()} disabled={rosterQuery.isFetching}>
+                <RefreshCw className={`h-3.5 w-3.5 ${rosterQuery.isFetching ? 'animate-spin' : ''}`} /> Re-validate
+              </Button>
+            </>
           )}
           {snapshot?.status === 'PUBLISHED' ? (
             <Badge tone="success">
-              <Lock className="h-3 w-3" /> Read-only (Published)
+              <Lock className="h-3 w-3" /> Published
             </Badge>
           ) : snapshot ? (
             <>
@@ -200,8 +366,18 @@ export function RosterPage() {
               <Button
                 size="sm"
                 variant="primary"
-                disabled
-                title={errorCount > 0 ? `${errorCount} errors remain (publishing unlocked in Phase 6.6)` : 'Publishing workflow wired in Phase 6.6'}
+                disabled={errorCount > 0 || Boolean(snapshot.staleSince) || mutating}
+                onClick={() => {
+                  setAckWarnings(false);
+                  setPublishOpen(true);
+                }}
+                title={
+                  errorCount > 0
+                    ? `${errorCount} error(s) must be resolved before publishing`
+                    : snapshot.staleSince
+                    ? 'Roster is stale — regenerate or re-validate first'
+                    : 'Publish this roster'
+                }
               >
                 Publish
               </Button>
@@ -213,6 +389,20 @@ export function RosterPage() {
           )}
         </div>
       </Card>
+
+      {/* 6.4 What-If Simulator Panel */}
+      {snapshot && whatIfMode && (
+        <WhatIfPanel
+          snapshot={snapshot}
+          result={whatIfResult}
+          onResult={setWhatIfResult}
+          onDiscard={() => {
+            setWhatIfMode(false);
+            setWhatIfResult(null);
+          }}
+          onApplyForReal={handleApplyWhatIf}
+        />
+      )}
 
       {/* Generate result summary card */}
       {lastGenResult && (
@@ -379,6 +569,8 @@ export function RosterPage() {
                   selectedIssueId={selectedIssueId}
                   selectedCell={selectedCell}
                   onJumpToIssue={handleJumpToIssue}
+                  onApplySuggestion={handleApplySuggestion}
+                  applying={mutating}
                 />
               </div>
             </>
@@ -391,7 +583,48 @@ export function RosterPage() {
           snapshot={snapshot}
           selectedCell={selectedCell}
           onClose={() => updateParam({ cell: null, issue: null })}
+          onSaveManualEdit={handleSaveManualEdit}
+          onApplySuggestion={handleApplySuggestion}
+          onOpenLeaveFor={(eid, d) => {
+            setLeavePrefill({ employeeId: eid, date: d });
+            setLeaveOpen(true);
+          }}
+          busy={mutating}
         />
+      )}
+
+      {snapshot && (
+        <LeaveModal
+          open={leaveOpen}
+          snapshot={snapshot}
+          prefill={leavePrefill}
+          busy={mutating}
+          onClose={() => setLeaveOpen(false)}
+          onSubmit={handleSubmitLeave}
+        />
+      )}
+
+      {snapshot && publishOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 shadow-xl">
+            <h3 className="text-base font-semibold text-slate-900">Publish {month} Roster (v{snapshot.version})?</h3>
+            <div className="mt-3 space-y-2 text-xs text-slate-700">
+              <div><strong>Errors:</strong> <span className="text-emerald-700 font-semibold">0</span></div>
+              <div><strong>Warnings:</strong> {warningCount}</div>
+              <div><strong>Covers awaiting review:</strong> {snapshot.roster.covers.length}</div>
+            </div>
+            <label className="mt-4 flex items-start gap-2 text-xs text-slate-700 cursor-pointer">
+              <input type="checkbox" checked={ackWarnings} onChange={e => setAckWarnings(e.target.checked)} className="mt-0.5" />
+              <span>I have reviewed the {warningCount} warning(s) and {snapshot.roster.covers.length} backup cover booking(s).</span>
+            </label>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setPublishOpen(false)} disabled={mutating}>Cancel</Button>
+              <Button disabled={!ackWarnings || mutating} onClick={handlePublish}>
+                {mutating ? 'Publishing...' : 'Confirm Publish'}
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
 
       <ConfirmDialog

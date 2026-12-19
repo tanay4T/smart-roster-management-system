@@ -4,7 +4,8 @@ import { Layout } from './components/Layout';
 import { ToastProvider } from './components/ui';
 import { AssignmentsPage } from './pages/AssignmentsPage';
 import { BrandsPage } from './pages/BrandsPage';
-import { HistoryPlaceholderPage, NotFoundPage } from './pages/Placeholders';
+import { HistoryPage } from './pages/HistoryPage';
+import { NotFoundPage } from './pages/Placeholders';
 import { RosterPage } from './pages/RosterPage';
 import { RulesPage } from './pages/RulesPage';
 import { TeamPage } from './pages/TeamPage';
@@ -28,7 +29,7 @@ export function App() {
               <Route path="/brands" element={<BrandsPage />} />
               <Route path="/assignments" element={<AssignmentsPage />} />
               <Route path="/rules" element={<RulesPage />} />
-              <Route path="/history" element={<HistoryPlaceholderPage />} />
+              <Route path="/history" element={<HistoryPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Routes>

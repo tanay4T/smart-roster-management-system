@@ -41,11 +41,15 @@ export function ConflictsPanel({
   selectedIssueId,
   selectedCell,
   onJumpToIssue,
+  onApplySuggestion,
+  applying,
 }: {
   snapshot: RosterSnapshotData;
   selectedIssueId: string | null;
   selectedCell: string | null;
   onJumpToIssue: (iss: Issue) => void;
+  onApplySuggestion?: (suggestionId: string) => void;
+  applying?: boolean;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [tab, setTab] = useState<PanelTab>('ERRORS');
@@ -281,9 +285,10 @@ export function ConflictsPanel({
                               </div>
                               <Button
                                 size="sm"
-                                variant="secondary"
-                                disabled
-                                title="Interactive Apply arrives in Phase 6.2"
+                                variant={sg.apply ? 'primary' : 'secondary'}
+                                disabled={!sg.apply || !onApplySuggestion || applying}
+                                onClick={() => onApplySuggestion && onApplySuggestion(sg.id)}
+                                title={sg.apply ? 'Apply this suggestion as a new version' : 'Requires manual manager decision'}
                               >
                                 Apply
                               </Button>
