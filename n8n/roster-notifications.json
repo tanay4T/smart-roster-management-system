@@ -1,0 +1,76 @@
+{
+  "name": "Smart Roster Notifications & Sheets Logger",
+  "nodes": [
+    {
+      "id": "webhook-1",
+      "name": "Roster Event Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smart-roster-events",
+        "responseMode": "onReceived"
+      }
+    },
+    {
+      "id": "if-secret",
+      "name": "Verify Shared Secret",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [420, 300],
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.headers['x-webhook-secret'] }}",
+              "operation": "equals",
+              "value2": "={{ $env.N8N_WEBHOOK_SECRET }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "slack-notify",
+      "name": "Notify Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2,
+      "position": [680, 220],
+      "parameters": {
+        "channel": "#ops-roster-alerts",
+        "text": "={{ '[' + $json.body.event + '] ' + $json.body.month + ' v' + $json.body.version + ' — ' + $json.body.summary + ' (errors: ' + $json.body.errors + ', warnings: ' + $json.body.warnings + ')' }}"
+      }
+    },
+    {
+      "id": "sheets-log",
+      "name": "Append Google Sheet Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [680, 380],
+      "parameters": {
+        "operation": "append",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $json.body.timestamp }}",
+            "event": "={{ $json.body.event }}",
+            "month": "={{ $json.body.month }}",
+            "version": "={{ $json.body.version }}",
+            "summary": "={{ $json.body.summary }}",
+            "errors": "={{ $json.body.errors }}"
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Roster Event Webhook": { "main": [[{ "node": "Verify Shared Secret", "type": "main", "index": 0 }]] },
+    "Verify Shared Secret": {
+      "main": [[
+        { "node": "Notify Slack", "type": "main", "index": 0 },
+        { "node": "Append Google Sheet Log", "type": "main", "index": 0 }
+      ]]
+    }
+  }
+}

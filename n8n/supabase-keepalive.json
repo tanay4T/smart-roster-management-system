@@ -1,0 +1,36 @@
+{
+  "name": "Supabase Daily Keep-Alive Ping",
+  "nodes": [
+    {
+      "id": "cron-daily",
+      "name": "Every Day 09:00 IST",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [200, 260],
+      "parameters": {
+        "rule": { "interval": [{ "field": "cronExpression", "expression": "30 3 * * *" }] }
+      }
+    },
+    {
+      "id": "http-ping",
+      "name": "Ping Supabase Settings Table",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [440, 260],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SUPABASE_URL + '/rest/v1/settings?select=key&limit=1' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_ANON_KEY }}" },
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.SUPABASE_ANON_KEY }}" }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every Day 09:00 IST": { "main": [[{ "node": "Ping Supabase Settings Table", "type": "main", "index": 0 }]] }
+  }
+}

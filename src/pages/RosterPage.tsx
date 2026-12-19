@@ -1,11 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CalendarPlus, ChevronLeft, ChevronRight, FlaskConical, Lock, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertTriangle, CalendarPlus, ChevronLeft, ChevronRight, Download, FlaskConical, Lock, RefreshCw, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ConflictsPanel } from '../components/ConflictsPanel';
 import { CoverageHeatmap } from '../components/CoverageHeatmap';
 import { DetailDrawer } from '../components/DetailDrawer';
 import { EmployeeCalendar } from '../components/EmployeeCalendar';
+import { FairnessPanel } from '../components/FairnessPanel';
 import { useMonthParam } from '../components/Layout';
 import { LeaveModal } from '../components/LeaveModal';
 import { RosterGrid, RosterLegend } from '../components/RosterGrid';
@@ -14,10 +15,11 @@ import { WhatIfPanel } from '../components/WhatIfPanel';
 import type { GenerateResponse } from '../contracts';
 import { Ctx, type Issue, type Leave, type RosterChange, type Status } from '../engine';
 import { usePreflightData, useRosterData } from '../hooks/useRosterData';
+import { exportCoverageCsv, exportFairnessCsv, exportIssuesCsv, exportRosterGridCsv } from '../lib/export-csv';
 import { submitRosterChange, type WhatIfSimResult } from '../lib/operations-api';
 import { triggerGenerateMonth } from '../lib/roster-api';
 
-type ViewMode = 'company' | 'pod' | 'brand' | 'process' | 'employee';
+type ViewMode = 'company' | 'pod' | 'brand' | 'process' | 'employee' | 'fairness';
 
 function shiftMonth(month: string, delta: number): string {
   const [y, m] = month.split('-').map(Number);
@@ -470,10 +472,10 @@ export function RosterPage() {
                 </div>
               )}
 
-              {/* 5.5 View Selector + Filter Dropdown */}
+              {/* 5.5 View Selector + Filter Dropdown + 7.2 CSV Export */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white p-1">
-                  {(['company', 'pod', 'brand', 'process', 'employee'] as const).map(v => (
+                  {(['company', 'pod', 'brand', 'process', 'employee', 'fairness'] as const).map(v => (
                     <button
                       key={v}
                       onClick={() => updateParam({ view: v, filter: null })}
@@ -486,18 +488,44 @@ export function RosterPage() {
                   ))}
                 </div>
 
-                {view !== 'company' && (
-                  <Select
-                    value={filtered.effFilter}
-                    onChange={e => updateParam({ filter: e.target.value })}
-                    className="w-64 py-1.5 text-xs"
+                <div className="flex flex-wrap items-center gap-2">
+                  {view !== 'company' && view !== 'fairness' && (
+                    <Select
+                      value={filtered.effFilter}
+                      onChange={e => updateParam({ filter: e.target.value })}
+                      className="w-60 py-1.5 text-xs"
+                    >
+                      {view === 'pod' && filtered.activePods.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      {view === 'brand' && filtered.activeBrands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                      {view === 'process' && filtered.activeProcs.map(p => <option key={p.id} value={p.id}>{filtered.ctx.label(p)}</option>)}
+                      {view === 'employee' && filtered.activeEmps.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+                    </Select>
+                  )}
+
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      if (view === 'fairness') exportFairnessCsv(snapshot);
+                      else exportRosterGridCsv(snapshot, filtered.employees);
+                      toast('Exported CSV file for this view.');
+                    }}
                   >
-                    {view === 'pod' && filtered.activePods.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    {view === 'brand' && filtered.activeBrands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-                    {view === 'process' && filtered.activeProcs.map(p => <option key={p.id} value={p.id}>{filtered.ctx.label(p)}</option>)}
-                    {view === 'employee' && filtered.activeEmps.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
-                  </Select>
-                )}
+                    <Download className="h-3.5 w-3.5" /> Export CSV
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      exportCoverageCsv(snapshot, filtered.heatRows);
+                      exportIssuesCsv(snapshot);
+                      toast('Exported Coverage & Issues CSV files.');
+                    }}
+                    title="Export coverage matrix and issues list as CSV"
+                  >
+                    + Cov/Issues
+                  </Button>
+                </div>
               </div>
 
               {/* Always-visible Legend */}
@@ -530,8 +558,13 @@ export function RosterPage() {
                     </Card>
                   )}
 
-                  {/* Employee Calendar vs Grid */}
-                  {view === 'employee' ? (
+                  {/* Employee Calendar vs Fairness vs Grid */}
+                  {view === 'fairness' ? (
+                    <FairnessPanel
+                      report={whatIfMode && whatIfResult ? whatIfResult.fairnessAfter : snapshot.fairness}
+                      onSelectEmployee={eid => updateParam({ view: 'employee', filter: eid })}
+                    />
+                  ) : view === 'employee' ? (
                     <EmployeeCalendar
                       snapshot={snapshot}
                       employeeId={filtered.effFilter}

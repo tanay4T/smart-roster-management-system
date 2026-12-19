@@ -1,6 +1,7 @@
-import { AlertCircle, AlertTriangle, ChevronLeft, ChevronRight, Info, ShieldAlert } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ChevronLeft, ChevronRight, Info, ShieldAlert, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { weekStart, type Issue } from '../engine';
+import { invokeEdgeFunction } from '../lib/api';
 import type { RosterSnapshotData } from '../lib/roster-api';
 import { Badge, Button } from './ui';
 
@@ -54,6 +55,30 @@ export function ConflictsPanel({
   const [collapsed, setCollapsed] = useState(false);
   const [tab, setTab] = useState<PanelTab>('ERRORS');
   const [groupMode, setGroupMode] = useState<GroupMode>('CAUSE');
+  const [explanations, setExplanations] = useState<Record<string, { text: string; ai: boolean }>>({});
+  const [explainingId, setExplainingId] = useState<string | null>(null);
+
+  async function handleExplain(iss: Issue) {
+    setExplainingId(iss.id);
+    try {
+      const res = await invokeEdgeFunction<{ explanation: string; aiGenerated: boolean }>('explain', {
+        rosterId: snapshot.rosterId,
+        version: snapshot.version,
+        issueId: iss.id,
+      });
+      if (res.ok && res.data?.explanation) {
+        setExplanations(prev => ({ ...prev, [iss.id]: { text: res.data!.explanation, ai: res.data!.aiGenerated } }));
+        return;
+      }
+    } catch {
+      // Deterministic fallback when Edge Function / Anthropic key is unavailable
+    } finally {
+      setExplainingId(null);
+    }
+    const fallbackText =
+      iss.message + (iss.suggestions?.[0] ? ` Recommended first step: ${iss.suggestions[0].label}.` : '');
+    setExplanations(prev => ({ ...prev, [iss.id]: { text: fallbackText, ai: false } }));
+  }
 
   const errors = useMemo(() => snapshot.issues.filter(i => i.severity === 'ERROR'), [snapshot.issues]);
   const warnings = useMemo(() => snapshot.issues.filter(i => i.severity === 'WARNING'), [snapshot.issues]);
@@ -260,6 +285,25 @@ export function ConflictsPanel({
                         </div>
                       </div>
                     </button>
+
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={explainingId === iss.id}
+                        onClick={() => handleExplain(iss)}
+                        className="inline-flex items-center gap-1 text-[10px] font-medium text-indigo-700 hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        <Sparkles className="h-3 w-3" /> {explainingId === iss.id ? 'Explaining...' : 'Explain conflict'}
+                      </button>
+                    </div>
+                    {explanations[iss.id] && (
+                      <div className="mt-1.5 rounded border border-indigo-200 bg-indigo-50/70 p-2 text-[11px] text-indigo-950">
+                        <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-wide text-indigo-700">
+                          {explanations[iss.id].ai ? 'AI-generated explanation (grounded)' : 'Deterministic validator explanation'}
+                        </div>
+                        {explanations[iss.id].text}
+                      </div>
+                    )}
 
                     {iss.suggestions && iss.suggestions.length > 0 && (
                       <div className="mt-2 space-y-1 border-t border-slate-200/70 pt-2">
