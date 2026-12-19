@@ -4,7 +4,8 @@ import { Layout } from './components/Layout';
 import { ToastProvider } from './components/ui';
 import { AssignmentsPage } from './pages/AssignmentsPage';
 import { BrandsPage } from './pages/BrandsPage';
-import { HistoryPlaceholderPage, NotFoundPage, RosterPlaceholderPage } from './pages/Placeholders';
+import { HistoryPlaceholderPage, NotFoundPage } from './pages/Placeholders';
+import { RosterPage } from './pages/RosterPage';
 import { RulesPage } from './pages/RulesPage';
 import { TeamPage } from './pages/TeamPage';
 
@@ -21,8 +22,8 @@ export function App() {
         <BrowserRouter>
           <Routes>
             <Route element={<Layout />}>
-              <Route path="/" element={<Navigate to="/team" replace />} />
-              <Route path="/roster" element={<RosterPlaceholderPage />} />
+              <Route path="/" element={<Navigate to="/roster?month=2027-01" replace />} />
+              <Route path="/roster" element={<RosterPage />} />
               <Route path="/team" element={<TeamPage />} />
               <Route path="/brands" element={<BrandsPage />} />
               <Route path="/assignments" element={<AssignmentsPage />} />
