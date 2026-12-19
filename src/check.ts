@@ -285,6 +285,21 @@ const impRes = generateBestRoster(impossible, '2027-01', { seed: 1, restarts: 5 
 const impIssues = validate(impossible, impRes.roster);
 assert.ok(impIssues.some(i => i.severity === 'ERROR'), 'Impossible sole 365-day owner with no pod mates must never validate cleanly');
 
+// ---------- 8. 1.7 Pinned fixedWeeklyOff conflict test ----------
+const pinnedDs: Dataset = {
+  ...impossible,
+  employees: [
+    { id: 'lead1', name: 'Lead One', podId: 'pod1', isLead: true },
+    { id: 'solo1', name: 'Ravi', podId: 'pod1', isLead: false, fixedWeeklyOff: 1 }, // Mon pinned off
+  ],
+};
+const pinRoster = generateRoster(pinnedDs, '2027-01');
+const pinIssues = validate(pinnedDs, pinRoster);
+assert.ok(
+  pinIssues.some(i => i.code === 'COVERAGE_GAP' && i.message.includes('pinned off for Ravi')),
+  'Pinned off vs coverage conflict must keep the pin and flag COVERAGE_GAP with clear explanation',
+);
+
 times.sort((a, b) => a - b);
 const medianMs = times[Math.floor(times.length / 2)];
 const worstMs = times[times.length - 1];

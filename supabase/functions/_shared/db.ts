@@ -46,10 +46,10 @@ function prevMonthStr(month: string): string {
 
 export async function loadDataset(client: SupabaseClient): Promise<Dataset> {
   const [podsRes, empRes, brandRes, procRes, assignRes, holRes, leaveRes, setRes] = await Promise.all([
-    client.from('pods').select('id,name,lead_id').order('id'),
-    client.from('employees').select('id,name,pod_id,is_lead,preferred_off').order('id'),
-    client.from('brands').select('id,name').order('id'),
-    client.from('processes').select('id,brand_id,name,calendar,min_staff,min_staff_by_weekday').order('id'),
+    client.from('pods').select('id,name,lead_id,active').order('id'),
+    client.from('employees').select('id,name,pod_id,is_lead,preferred_off,fixed_weekly_off,active').order('id'),
+    client.from('brands').select('id,name,active').order('id'),
+    client.from('processes').select('id,brand_id,name,calendar,min_staff,min_staff_by_weekday,active').order('id'),
     client.from('assignments').select('employee_id,process_id').order('employee_id').order('process_id'),
     client.from('holidays').select('date,name').order('date'),
     client.from('leaves').select('employee_id,date,type').order('date').order('employee_id'),
@@ -84,6 +84,7 @@ export async function loadDataset(client: SupabaseClient): Promise<Dataset> {
       calendar: p.calendar as CalendarType,
       minStaff: Number(p.min_staff),
       ...(byWd ? { minStaffByWeekday: byWd } : {}),
+      ...(p.active === false ? { active: false } : {}),
     };
   });
 
@@ -92,6 +93,7 @@ export async function loadDataset(client: SupabaseClient): Promise<Dataset> {
       id: p.id as string,
       name: p.name as string,
       leadId: (p.lead_id as string | null) ?? '',
+      ...(p.active === false ? { active: false } : {}),
     })),
     employees: (empRes.data ?? []).map(e => ({
       id: e.id as string,
@@ -99,8 +101,14 @@ export async function loadDataset(client: SupabaseClient): Promise<Dataset> {
       podId: e.pod_id as string,
       isLead: Boolean(e.is_lead),
       preferredOff: e.preferred_off === null || e.preferred_off === undefined ? undefined : Number(e.preferred_off),
+      ...(e.fixed_weekly_off !== null && e.fixed_weekly_off !== undefined ? { fixedWeeklyOff: Number(e.fixed_weekly_off) } : {}),
+      ...(e.active === false ? { active: false } : {}),
     })),
-    brands: (brandRes.data ?? []).map(b => ({ id: b.id as string, name: b.name as string })),
+    brands: (brandRes.data ?? []).map(b => ({
+      id: b.id as string,
+      name: b.name as string,
+      ...(b.active === false ? { active: false } : {}),
+    })),
     processes,
     assignments: (assignRes.data ?? []).map(a => ({
       employeeId: a.employee_id as string,

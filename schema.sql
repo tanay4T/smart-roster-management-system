@@ -27,7 +27,8 @@ on conflict (id) do nothing;
 create table if not exists pods (
   id text primary key default ('pod_' || replace(gen_random_uuid()::text, '-', '')),
   name text not null,
-  lead_id text
+  lead_id text,
+  active boolean not null default true
 );
 
 create table if not exists employees (
@@ -35,7 +36,9 @@ create table if not exists employees (
   name text not null,
   pod_id text not null references pods(id),
   is_lead boolean not null default false,
-  preferred_off smallint check (preferred_off between 0 and 6)
+  preferred_off smallint check (preferred_off between 0 and 6),
+  fixed_weekly_off smallint check (fixed_weekly_off between 0 and 6),
+  active boolean not null default true
 );
 
 do $$ begin
@@ -45,7 +48,8 @@ exception when duplicate_object then null; end $$;
 
 create table if not exists brands (
   id text primary key default ('brd_' || replace(gen_random_uuid()::text, '-', '')),
-  name text not null
+  name text not null,
+  active boolean not null default true
 );
 
 create table if not exists processes (
@@ -55,7 +59,8 @@ create table if not exists processes (
   calendar calendar_type not null,
   min_staff int not null default 1 check (min_staff >= 0),
   min_staff_by_weekday jsonb not null default '{}',
-  shift_id text not null default 'default' references shifts(id)
+  shift_id text not null default 'default' references shifts(id),
+  active boolean not null default true
 );
 
 create table if not exists assignments (
@@ -91,6 +96,7 @@ create table if not exists rosters (
   settings jsonb not null default '{}',
   notes jsonb not null default '[]',
   prev_roster_id uuid references rosters(id) on delete set null,
+  stale_since timestamptz,
   created_at timestamptz not null default now()
 );
 
@@ -479,3 +485,27 @@ revoke all on function rpc_generate_roster(jsonb) from public, anon, authenticat
 grant execute on function rpc_generate_roster(jsonb) to service_role;
 revoke all on function rpc_apply_change(jsonb) from public, anon, authenticated;
 grant execute on function rpc_apply_change(jsonb) to service_role;
+
+-- ---------- Stale-roster trigger on master data edits ----------
+create or replace function mark_draft_rosters_stale()
+returns trigger
+language plpgsql
+security definer
+as $$
+begin
+  update rosters
+    set stale_since = coalesce(stale_since, now())
+    where status = 'DRAFT';
+  return null;
+end;
+$$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['pods','employees','brands','processes','assignments','holidays','leaves','settings'] loop
+    execute format('drop trigger if exists trg_stale_%I on %I', t, t);
+    execute format('create trigger trg_stale_%I after insert or update or delete on %I for each statement execute function mark_draft_rosters_stale()', t, t);
+  end loop;
+end;
+$$;

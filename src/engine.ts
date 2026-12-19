@@ -7,14 +7,20 @@
 // ---------- types ----------
 export type CalendarType = 'ALL_365' | 'DAILY_EXCEPT_PH' | 'EXCEPT_SUN_PH';
 export type Status = 'WORK' | 'WEEKLY_OFF' | 'HOLIDAY' | 'LEAVE' | 'COMP_OFF';
-export interface Pod { id: string; name: string; leadId: string }
-export interface Employee { id: string; name: string; podId: string; isLead: boolean; preferredOff?: number /* 0=Sun..6=Sat */ }
-export interface Brand { id: string; name: string }
+export interface Pod { id: string; name: string; leadId: string; active?: boolean }
+export interface Employee {
+  id: string; name: string; podId: string; isLead: boolean;
+  preferredOff?: number; /* 0=Sun..6=Sat */
+  fixedWeeklyOff?: number; /* 0=Sun..6=Sat pinned weekly-off day */
+  active?: boolean;
+}
+export interface Brand { id: string; name: string; active?: boolean }
 export interface Process {
   id: string; brandId: string; name: string;
   calendar: CalendarType;                       // OPERATING calendar (when the client needs coverage)
   minStaff: number;                             // default headcount needed on an operating day
   minStaffByWeekday?: Partial<Record<number, number>>; // e.g. {1: 2} = 2 people on Mondays
+  active?: boolean;
 }
 export interface Assignment { employeeId: string; processId: string }
 export interface Holiday { date: string; name: string }
@@ -226,6 +232,8 @@ function getCarryIn(history: MonthHistory | undefined, empId: string, month: str
 // ---------- context / derived lookups ----------
 export class Ctx {
   hol: Set<string>;
+  activeEmployees: Employee[];
+  activeProcesses: Process[];
   procById = new Map<string, Process>(); empById = new Map<string, Employee>(); brandById = new Map<string, Brand>();
   staffOf = new Map<string, string[]>();     // process -> coverage-eligible employees
   procsOf = new Map<string, Process[]>();    // employee -> processes
@@ -233,9 +241,11 @@ export class Ctx {
   leaveOf = new Map<string, Map<string, Leave['type']>>();
   constructor(public data: Dataset) {
     this.hol = new Set(data.holidays.map(h => h.date));
-    data.processes.forEach(p => { this.procById.set(p.id, p); this.staffOf.set(p.id, []); });
-    data.employees.forEach(e => { this.empById.set(e.id, e); this.procsOf.set(e.id, []); });
-    data.brands.forEach(b => { this.brandById.set(b.id, b); this.brandStaff.set(b.id, new Set()); });
+    data.brands.filter(b => b.active !== false).forEach(b => { this.brandById.set(b.id, b); this.brandStaff.set(b.id, new Set()); });
+    this.activeProcesses = data.processes.filter(p => p.active !== false && this.brandById.has(p.brandId));
+    this.activeEmployees = data.employees.filter(e => e.active !== false);
+    this.activeProcesses.forEach(p => { this.procById.set(p.id, p); this.staffOf.set(p.id, []); });
+    this.activeEmployees.forEach(e => { this.empById.set(e.id, e); this.procsOf.set(e.id, []); });
     for (const a of data.assignments) {
       const e = this.empById.get(a.employeeId), p = this.procById.get(a.processId);
       if (!e || !p) continue;
@@ -295,7 +305,7 @@ function coverCandidates(c: Ctx, r: Roster, p: Process, d: string, pending: Cove
     dayTotal.set(cv.employeeId, (dayTotal.get(cv.employeeId) || 0) + 1);
   }
   const out: { id: string; rank: number; tie: number }[] = [];
-  for (const e of c.data.employees) {
+  for (const e of c.activeEmployees) {
     if (e.isLead && !s.leadsCountForCoverage) continue;
     if (r.entries[e.id]?.[d] !== 'WORK') continue;
     if (c.staffOf.get(p.id)!.includes(e.id) || banned.includes(e.id)) continue;
@@ -340,7 +350,7 @@ export function generateRoster(data: Dataset, month: string, opts: EngineOptions
   const r: Roster = { month, entries: {}, covers: [], notes: [] };
 
   // 1) Fixed layer: leaves/comp-offs, closed days (holiday / Sunday-off) and everything else = WORK.
-  for (const e of data.employees) {
+  for (const e of c.activeEmployees) {
     r.entries[e.id] = {};
     for (const d of dates) {
       const lv = c.leaveOf.get(e.id)?.get(d);
@@ -353,8 +363,8 @@ export function generateRoster(data: Dataset, month: string, opts: EngineOptions
   const tight = (id: string) => Math.min(...c.procsOf.get(id)!.map(p =>
     c.staffOf.get(p.id)!.length - Math.max(0, ...dates.map(d => c.required(p, d)))));
   const empTie = new Map<string, number>();
-  for (const e of data.employees) empTie.set(e.id, opts.rng ? opts.rng() : 0);
-  const order = data.employees
+  for (const e of c.activeEmployees) empTie.set(e.id, opts.rng ? opts.rng() : 0);
+  const order = c.activeEmployees
     .filter(e => c.procsOf.get(e.id)!.length)
     .sort((a, b) => (tight(a.id) - tight(b.id)) || (empTie.get(a.id)! - empTie.get(b.id)!));
   const lastDow = new Map<string, number>();
@@ -375,6 +385,30 @@ export function generateRoster(data: Dataset, month: string, opts: EngineOptions
       }
     }
   };
+
+  // 2a) Pinned fixed weekly-off days placed BEFORE flexible weekly offs (never silently dropped)
+  for (const [wk, days] of weeksOf(dates)) {
+    for (const e of order) {
+      if (e.fixedWeeklyOff === undefined) continue;
+      const ci = wk === firstWk ? getCarryIn(opts.history, e.id, month) : null;
+      const totalDays = days.length + (ci ? ci.prevWeekDays.length : 0);
+      if (totalDays < s.minDaysForQuota) continue;
+      const pinnedDay = days.find(d => dow(d) === e.fixedWeeklyOff);
+      if (!pinnedDay || r.entries[e.id][pinnedDay] !== 'WORK') continue;
+      let chosen: { covers: Cover[] } | null = null;
+      for (const relax of autoCover ? [0, 1] : [0]) {
+        const plan = planOff(c, r, e.id, pinnedDay, autoCover, relax, opts.rng);
+        if (plan) { chosen = { covers: plan.covers }; break; }
+      }
+      r.entries[e.id][pinnedDay] = 'WEEKLY_OFF';
+      lastDow.set(e.id, e.fixedWeeklyOff);
+      if (chosen) {
+        commitCovers(chosen.covers, e.name);
+      } else {
+        r.notes.push(`Pinned weekly off on ${DAY[e.fixedWeeklyOff]} (${pinnedDay}) for ${e.name} leaves a coverage gap; needs manager review.`);
+      }
+    }
+  }
 
   for (const [wk, days] of weeksOf(dates)) {
     for (const e of order) {
@@ -551,7 +585,7 @@ export function validate(data: Dataset, r: Roster, opts: ValidateOptions = {}): 
   }
 
   // A) Structural: can this process EVER be covered with its headcount?
-  for (const p of data.processes) {
+  for (const p of c.activeProcesses) {
     const staff = c.staffOf.get(p.id)!;
     let worst = 0;
     for (const [, days] of weeks) if (days.length === 7) worst = Math.max(worst, days.reduce((a, d) => a + c.required(p, d), 0));
@@ -563,25 +597,31 @@ export function validate(data: Dataset, r: Roster, opts: ValidateOptions = {}): 
   }
 
   // B) Coverage per process per day (the core check)
-  for (const d of dates) for (const p of data.processes) {
+  for (const d of dates) for (const p of c.activeProcesses) {
     const req = c.required(p, d); if (!req) continue;
     const have = working(c, r, p.id, d); if (have >= req) continue;
     const staff = c.staffOf.get(p.id)!;
     const away = staff.filter(e => r.entries[e]?.[d] !== 'WORK').map(e => `${c.name(e)} (${r.entries[e]?.[d]})`);
+    const pinnedCause = staff
+      .map(eid => c.empById.get(eid)!)
+      .filter(e => e.fixedWeeklyOff === dow(d) && r.entries[e.id]?.[d] === 'WEEKLY_OFF');
+    const pinPrefix = pinnedCause.length
+      ? `${DAY[dow(d)]} is pinned off for ${pinnedCause.map(e => e.name).join(', ')}, but ${c.label(p)} needs coverage that day. `
+      : '';
     issues.push({
       id: `COVERAGE_GAP:${p.id}:${d}`, severity: 'ERROR', code: 'COVERAGE_GAP', processId: p.id, date: d,
-      message: `${c.label(p)} needs ${req} on ${d} (${DAY[dow(d)]}) but only ${have} working. ` +
+      message: pinPrefix + `${c.label(p)} needs ${req} on ${d} (${DAY[dow(d)]}) but only ${have} working. ` +
         (staff.length ? `Unavailable: ${away.join(', ')}.` : 'No employee is assigned.'),
       suggestions: opts.includeSuggestions === false ? undefined : suggestFixes(data, r, p.id, d),
     });
   }
 
   // C) Employee-level rules
-  for (const l of data.leaves) if (r.entries[l.employeeId]?.[l.date] === 'WORK')
+  for (const l of data.leaves) if (c.empById.has(l.employeeId) && r.entries[l.employeeId]?.[l.date] === 'WORK')
     issues.push({ id: `WORK_ON_LEAVE:${l.employeeId}:${l.date}`, severity: 'ERROR', code: 'WORK_ON_LEAVE', employeeId: l.employeeId, date: l.date,
       message: `${c.name(l.employeeId)} is marked WORK on ${l.date} but has approved ${l.type}.` });
 
-  for (const e of data.employees) {
+  for (const e of c.activeEmployees) {
     const ci = getCarryIn(opts.history, e.id, r.month);
     for (const [wk, days] of weeks) {
       const isFirst = wk === firstWk;
