@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build:api": "node scripts/build-api.mjs",
+    "build": "node scripts/build-api.mjs && vite build",
     "preview": "vite preview",
     "demo": "tsx src/demo.ts",
     "check": "tsx src/check.ts",
