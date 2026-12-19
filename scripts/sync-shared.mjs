@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const root = process.cwd();
-const files = ['engine.ts', 'contracts.ts', 'db.ts', 'api-handlers.ts'];
+const files = ['engine.ts', 'contracts.ts', 'db.ts', 'api-handlers.ts', 'seed.ts'];
 
 function toDenoImports(src) {
   return src
